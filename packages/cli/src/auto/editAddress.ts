@@ -99,7 +99,7 @@ function offsite(address: string): string | null {
   }
 }
 
-const decodedCss = (css: string) =>
+export const decodedCss = (css: string) =>
   css
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex: string) =>
@@ -108,9 +108,22 @@ const decodedCss = (css: string) =>
     .replace(/\\\n/g, "")
     .replace(/\\(.)/g, "$1");
 
-const FROM_TEXT = [
-  /url\(\s*([^)'"]*?)\s*\)/gi,
-  /"([^"]*)"|'([^']*)'/g,
+export function cssValues(text: string): string[] {
+  const urls = [...text.matchAll(/url\(((?:\\[\s\S]|[^)'"\\])*)\)/gi)].map((m) =>
+    (m[1] ?? "").trim(),
+  );
+  const strings = [
+    ...text.matchAll(
+      /\/\*[\s\S]*?(?:\*\/|$)|\\[\s\S]|"((?:\\[\s\S]|[^"\\\n\r\f])*)"?|'((?:\\[\s\S]|[^'\\\n\r\f])*)'?/g,
+    ),
+    ...text
+      .replace(/[\t\n\r]/g, "")
+      .matchAll(/\\[\s\S]|"((?:\\[\s\S]|[^"\\])*)"?|'((?:\\[\s\S]|[^'\\])*)'?/g),
+  ].flatMap((m) => (m[1] === undefined && m[2] === undefined ? [] : [m[1] ?? m[2] ?? ""]));
+  return [...urls, ...strings].map((one) => one.replace(/[\t\n\r]/g, ""));
+}
+
+const BARE = [
   /(?:\b(?:https?|wss?|ftp|file|data|blob|javascript|vbscript|filesystem|about|stuns?|turns?):|[/\\]{2})[^\s'"()]*/gi,
   /\b[a-z][a-z0-9+.-]{0,31}:(?:\[[0-9a-f:.]+\]|\d{1,3}(?:\.\d{1,3}){3}|(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*)[^\s'"()]*/gi,
 ];
@@ -118,9 +131,11 @@ const FROM_TEXT = [
 /** Every piece of CSS or attribute text a browser could read as an address, read loosely. */
 export function textAddresses(text: string): string[] {
   const out: string[] = [];
-  for (const form of [text, decodedCss(text)].map((one) => one.replace(/[\t\n\r]/g, "")))
-    for (const rule of FROM_TEXT)
-      for (const m of form.matchAll(rule)) out.push(m[2] ?? m[1] ?? m[0]);
+  for (const form of [text, decodedCss(text)]) {
+    const flat = form.replace(/[\t\n\r]/g, "");
+    const bare = BARE.flatMap((rule) => [...flat.matchAll(rule)].map((m) => m[0]));
+    for (const found of [...cssValues(form), ...bare]) out.push(found, decodedCss(found));
+  }
   return out;
 }
 
